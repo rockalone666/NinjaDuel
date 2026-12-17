@@ -28,7 +28,7 @@ class MainActivity : AppCompatActivity() {
         game = GameManager(this)
         sound = SoundManager(this)
         binding.gameView.setup(game, sound)
-        binding.gameView.onHud = { renderHud(it) }
+        binding.gameView.onHud = { hud -> runOnUiThread { renderHud(hud) } }
         binding.gameView.onResult = { won, reward -> showResult(won, reward) }
 
         bindControls()

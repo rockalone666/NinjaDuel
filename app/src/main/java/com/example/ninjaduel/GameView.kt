@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import kotlin.jvm.Volatile
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -16,8 +17,9 @@ import kotlin.random.Random
 
 class GameView @JvmOverloads constructor(
     context: Context,
-    attrs: AttributeSet? = null
-) : SurfaceView(context, attrs), SurfaceHolder.Callback {
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : SurfaceView(context, attrs, defStyleAttr), SurfaceHolder.Callback {
 
     private val holderRef = holder
     @Volatile private var running = false
