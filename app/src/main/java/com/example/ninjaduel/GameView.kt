@@ -82,7 +82,24 @@ class GameView @JvmOverloads constructor(
         resetBattle()
     }
 
-    fun setMove(dir: Float) { moveDir = dir }
+    /** Horizontal input from analog/keyboard in range [-1, 1]. */
+    fun setMove(dir: Float) { moveDir = dir.coerceIn(-1f, 1f) }
+
+    /** Vertical analog: down (>0.55) triggers a one-way drop through platforms. */
+    private var analogDropArmed = true
+    fun setAimY(y: Float) {
+        if (state != State.FIGHT) return
+        // tarik analog ke bawah = turun platform (edge trigger)
+        if (y > 0.70f) {
+            if (analogDropArmed) {
+                dropThrough()
+                analogDropArmed = false
+            }
+        } else if (y < 0.35f) {
+            analogDropArmed = true
+        }
+    }
+
     fun jump() { if (state != State.FIGHT) return; if (player.onGround) { player.vy = -720f; player.onGround = false; sound.jump() } }
     fun attack() {
         if (state != State.FIGHT || attackCooldown > 0f) return
@@ -212,12 +229,13 @@ class GameView @JvmOverloads constructor(
         healCooldown = max(0f, healCooldown - dt)
         attackFlash = max(0f, attackFlash - dt)
         shake = max(0f, shake - dt * 40f)
+        dropTimer = max(0f, dropTimer - dt)
         summonTimer = max(0f, summonTimer - dt)
         if (summonTimer <= 0f && summoned) summoned = false
 
         // Player physics
         player.vx = moveDir * player.speed
-        if (moveDir != 0f) player.facing = moveDir
+        if (moveDir > 0.1f) player.facing = 1f else if (moveDir < -0.1f) player.facing = -1f
         player.vy += 1900f * dt
         player.x += player.vx * dt
         player.y += player.vy * dt
@@ -346,14 +364,27 @@ class GameView @JvmOverloads constructor(
         (context as? Activity)?.runOnUiThread { onResult(won, "$source • $reward") }
     }
 
+    private var dropTimer = 0f
+
+    /** Drop through the current one-way platform (analog down). */
+    fun dropThrough() {
+        if (!player.onGround || player.y + player.h >= GameData.GROUND_Y - 2f) return
+        player.onGround = false
+        player.y += 18f
+        dropTimer = 0.18f
+    }
+
     private fun resolveGround(f: Fighter) {
         if (f.y + f.h >= GameData.GROUND_Y) {
             f.y = GameData.GROUND_Y - f.h; f.vy = 0f; f.onGround = true
         } else f.onGround = false
 
-        for (p in platforms) {
-            if (f.vy >= 0 && f.x + f.w > p.left && f.x < p.right && f.y + f.h >= p.top && f.y + f.h <= p.top + 16f) {
-                f.y = p.top - f.h; f.vy = 0f; f.onGround = true
+        val canLandOnPlatform = !(f.isPlayer && dropTimer > 0f)
+        if (canLandOnPlatform) {
+            for (p in platforms) {
+                if (f.vy >= 0 && f.x + f.w > p.left && f.x < p.right && f.y + f.h >= p.top && f.y + f.h <= p.top + 20f) {
+                    f.y = p.top - f.h; f.vy = 0f; f.onGround = true
+                }
             }
         }
         f.x = f.x.coerceIn(0f, GameData.WORLD_WIDTH - f.w)

@@ -1,6 +1,7 @@
 package com.example.ninjaduel
 
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Toast
@@ -40,8 +41,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindControls() {
-        bindHold(binding.btnLeft) { binding.gameView.setMove(-1f) }
-        bindHold(binding.btnRight) { binding.gameView.setMove(1f) }
+        // Virtual analog (kiri bawah): horizontal halus + vertikal (atas/bawah)
+        var analogJumpArmed = true
+        binding.joystick.onMove = { x, y ->
+            binding.gameView.setMove(x)
+            binding.gameView.setAimY(y)
+            // analog atas = lompat (edge trigger agar tidak auto lompat terus)
+            if (y < -0.72f) {
+                if (analogJumpArmed) {
+                    binding.gameView.jump()
+                    analogJumpArmed = false
+                }
+            } else if (y > -0.35f) {
+                analogJumpArmed = true
+            }
+        }
+
+        // Tombol aksi utama / skill (kanan bawah) - multi-touch aman (view terpisah)
         binding.btnJump.setOnClickListener { binding.gameView.jump() }
         binding.btnAttack.setOnClickListener { binding.gameView.attack() }
         binding.btnDodge.setOnClickListener { binding.gameView.dodge() }
@@ -59,27 +75,6 @@ class MainActivity : AppCompatActivity() {
                 binding.gameView.resume()
                 binding.btnPause.text = "Pause"
                 binding.overlayPause.visibility = View.GONE
-            }
-        }
-    }
-
-    private fun bindHold(view: View, onHold: () -> Unit) {
-        var holding = false
-        view.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    holding = true
-                    onHold()
-                    view.isPressed = true
-                    true
-                }
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                    holding = false
-                    binding.gameView.setMove(0f)
-                    view.isPressed = false
-                    true
-                }
-                else -> holding
             }
         }
     }
@@ -250,6 +245,34 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!resultShown) binding.gameView.resume()
+    }
+
+    // Kompatibilitas keyboard (WASD / Arrow) untuk testing/emulator
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (event?.repeatCount ?: 0 > 0) {
+            // cegah spam lompat saat tombol ditahan
+            if (keyCode == KeyEvent.KEYCODE_W || keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_SPACE) return true
+        }
+        when (keyCode) {
+            KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_DPAD_LEFT -> { binding.gameView.setMove(-1f); return true }
+            KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_DPAD_RIGHT -> { binding.gameView.setMove(1f); return true }
+            KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_SPACE -> { binding.gameView.jump(); return true }
+            KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_DPAD_DOWN -> { binding.gameView.dropThrough(); return true }
+            KeyEvent.KEYCODE_J, KeyEvent.KEYCODE_Z -> { binding.gameView.attack(); return true }
+            KeyEvent.KEYCODE_K, KeyEvent.KEYCODE_X -> { binding.gameView.useJutsu(); return true }
+            KeyEvent.KEYCODE_L, KeyEvent.KEYCODE_C -> { binding.gameView.summon(); return true }
+            KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> { binding.gameView.dodge(); return true }
+            KeyEvent.KEYCODE_H -> { binding.gameView.heal(); return true }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        when (keyCode) {
+            KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_DPAD_RIGHT -> { binding.gameView.setMove(0f); return true }
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     override fun onDestroy() {
