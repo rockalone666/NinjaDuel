@@ -180,11 +180,7 @@ class MainActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Level ${d.level}")
-            .setMessage("Musuh: ${d.enemyName}
-HP Musuh: ${d.enemyHp}
-$reward
-
-Kontrol: gerak kiri/kanan, lompat, serang, dodge, jurus, summon monster, fokus.")
+            .setMessage("Musuh: ${d.enemyName}\nHP Musuh: ${d.enemyHp}\n$reward\n\nKontrol: gerak kiri/kanan, lompat, serang, dodge, jurus, summon monster, fokus.")
             .setPositiveButton("OK", null)
             .show()
     }
