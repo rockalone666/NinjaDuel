@@ -164,7 +164,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|top"
+        android:layout_gravity="top"
         android:layout_marginTop="92dp"
         android:orientation="horizontal"
         android:paddingStart="10dp"
@@ -310,6 +310,17 @@
                 android:layout_weight="1"
                 android:backgroundTint="#4B5563"
                 android:text="Gear"
+                android:textAllCaps="false"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/btnNextInfo"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="5dp"
+                android:layout_weight="0.8f"
+                android:backgroundTint="#0F766E"
+                android:text="Info"
                 android:textAllCaps="false"
                 android:textSize="11sp" />
 

@@ -48,6 +48,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnJutsu.setOnClickListener { binding.gameView.useJutsu() }
         binding.btnSummon.setOnClickListener { binding.gameView.summon() }
         binding.btnHeal.setOnClickListener { binding.gameView.heal() }
+        binding.btnNextInfo.setOnClickListener { showLevelInfo() }
 
         binding.btnPause.setOnClickListener {
             if (binding.btnPause.text == "Pause") {
@@ -167,6 +168,24 @@ class MainActivity : AppCompatActivity() {
             .setSingleChoiceItems(ArrayAdapter(this, android.R.layout.simple_list_item_single_choice, names), checked) { _, i -> selectedBeast = ids[i] }
             .setPositiveButton("Pakai") { _, _ -> game.selectBeast(selectedBeast); renderHud(buildHud()) }
             .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun showLevelInfo() {
+        val d = game.levelData()
+        val reward = when (d.rewardType) {
+            RewardType.WEAPON -> "Hadiah: ${d.rewardWeapon?.emoji} ${d.rewardWeapon?.name}"
+            RewardType.JUTSU -> "Hadiah: ${d.rewardJutsu?.emoji} ${d.rewardJutsu?.name}"
+            RewardType.BEAST -> "Hadiah: Jinakkan ${d.rewardBeast?.emoji} ${d.rewardBeast?.name}"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Level ${d.level}")
+            .setMessage("Musuh: ${d.enemyName}
+HP Musuh: ${d.enemyHp}
+$reward
+
+Kontrol: gerak kiri/kanan, lompat, serang, dodge, jurus, summon monster, fokus.")
+            .setPositiveButton("OK", null)
             .show()
     }
 
