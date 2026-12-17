@@ -24,6 +24,7 @@ class GameView @JvmOverloads constructor(
     private val holderRef = holder
     @Volatile private var running = false
     private var thread: Thread? = null
+    private val gameLock = Any()
 
     lateinit var game: GameManager
     lateinit var sound: SoundManager
@@ -83,107 +84,129 @@ class GameView @JvmOverloads constructor(
     }
 
     /** Horizontal input from analog/keyboard in range [-1, 1]. */
-    fun setMove(dir: Float) { moveDir = dir.coerceIn(-1f, 1f) }
+    fun setMove(dir: Float) { synchronized(gameLock) { moveDir = dir.coerceIn(-1f, 1f) } }
 
     /** Vertical analog: down (>0.55) triggers a one-way drop through platforms. */
     private var analogDropArmed = true
     fun setAimY(y: Float) {
-        if (state != State.FIGHT) return
-        // tarik analog ke bawah = turun platform (edge trigger)
-        if (y > 0.70f) {
-            if (analogDropArmed) {
-                dropThrough()
-                analogDropArmed = false
+        synchronized(gameLock) {
+            if (state != State.FIGHT) return
+            // tarik analog ke bawah = turun platform (edge trigger)
+            if (y > 0.70f) {
+                if (analogDropArmed) {
+                    dropThrough()
+                    analogDropArmed = false
+                }
+            } else if (y < 0.35f) {
+                analogDropArmed = true
             }
-        } else if (y < 0.35f) {
-            analogDropArmed = true
         }
     }
 
-    fun jump() { if (state != State.FIGHT) return; if (player.onGround) { player.vy = -720f; player.onGround = false; sound.jump() } }
+    fun jump() { synchronized(gameLock) { if (state != State.FIGHT) return; if (player.onGround) { player.vy = -720f; player.onGround = false; sound.jump() } } }
     fun attack() {
-        if (state != State.FIGHT || attackCooldown > 0f) return
-        comboStep = if (comboTimer > 0f) (comboStep + 1) % 3 else 0
-        comboTimer = 0.7f
-        attackCooldown = if (comboStep == 2) 0.46f else 0.28f
-        val w = game.weapon()
-        val dmg = w.damage + comboStep * 2
-        val reach = w.reach + comboStep * 12
-        attackFlash = 0.22f
-        sound.swing()
-        if (w.projectile) {
-            spawnProjectile(player, true, dmg, reach.toFloat(), w.emoji, 560f)
-        } else {
-            val targetX = enemy.x + enemy.w / 2f
-            val dist = abs(targetX - (player.x + player.w / 2f))
-            if (dist <= reach && abs(player.y - enemy.y) < 140f) {
-                damageEnemy(dmg, "combo ${comboStep + 1}")
+        synchronized(gameLock) {
+            if (state != State.FIGHT || attackCooldown > 0f) return
+            comboStep = if (comboTimer > 0f) (comboStep + 1) % 3 else 0
+            comboTimer = 0.7f
+            attackCooldown = if (comboStep == 2) 0.46f else 0.28f
+            val w = game.weapon()
+            val dmg = w.damage + comboStep * 2
+            val reach = w.reach + comboStep * 12
+            attackFlash = 0.22f
+            sound.swing()
+            if (w.projectile) {
+                spawnProjectile(player, true, dmg, reach.toFloat(), w.emoji, 560f)
+            } else {
+                val targetX = enemy.x + enemy.w / 2f
+                val dist = abs(targetX - (player.x + player.w / 2f))
+                if (dist <= reach && abs(player.y - enemy.y) < 140f) {
+                    damageEnemy(dmg, "combo ${comboStep + 1}")
+                }
             }
+            burst(player.x + player.w / 2f, player.y + 30f, if (w.projectile) w.emoji else "💥", 4)
         }
-        burst(player.x + player.w / 2f, player.y + 30f, if (w.projectile) w.emoji else "💥", 4)
     }
 
     fun useJutsu() {
-        if (state != State.FIGHT || jutsuCooldown > 0f) return
-        val j = game.jutsu()
-        if (j.id == GameData.NO_JUTSU.id) { (context as? Activity)?.runOnUiThread { android.widget.Toast.makeText(context, "Belum ada jurus. Menang level 11-20 untuk mendapat jurus.", android.widget.Toast.LENGTH_SHORT).show() }; return }
-        if (player.chakra < j.chakraCost) { (context as? Activity)?.runOnUiThread { android.widget.Toast.makeText(context, "Chakra kurang (${j.chakraCost} dibutuhkan).", android.widget.Toast.LENGTH_SHORT).show() }; return }
-        player.chakra -= j.chakraCost
-        jutsuCooldown = 1.2f
-        sound.jutsu()
-        spawnProjectile(player, true, j.damage + Random.nextInt(0, 5), 260f, j.emoji, j.speed)
-        burst(player.x + player.w / 2f, player.y + 20f, j.emoji, 10)
+        var toast: String? = null
+        synchronized(gameLock) {
+            if (state != State.FIGHT || jutsuCooldown > 0f) return
+            val j = game.jutsu()
+            if (j.id == GameData.NO_JUTSU.id) { toast = "Belum ada jurus. Menang level 11-20 untuk mendapat jurus."; return@synchronized }
+            if (player.chakra < j.chakraCost) { toast = "Chakra kurang (${j.chakraCost} dibutuhkan)."; return@synchronized }
+            player.chakra -= j.chakraCost
+            jutsuCooldown = 1.2f
+            sound.jutsu()
+            spawnProjectile(player, true, j.damage + Random.nextInt(0, 5), 260f, j.emoji, j.speed)
+            burst(player.x + player.w / 2f, player.y + 20f, j.emoji, 10)
+        }
+        toast?.let { msg -> (context as? Activity)?.runOnUiThread { android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show() } }
     }
 
     fun summon() {
-        if (state != State.FIGHT || summonCooldown > 0f) return
-        val b = game.beast()
-        if (b == null) { (context as? Activity)?.runOnUiThread { android.widget.Toast.makeText(context, "Belum ada monster jinak.", android.widget.Toast.LENGTH_SHORT).show() }; return }
-        if (summoned) { (context as? Activity)?.runOnUiThread { android.widget.Toast.makeText(context, "Monster sudah dipanggil di pertarungan ini.", android.widget.Toast.LENGTH_SHORT).show() }; return }
-        if (player.chakra < 25) { (context as? Activity)?.runOnUiThread { android.widget.Toast.makeText(context, "Chakra kurang untuk summon (25).", android.widget.Toast.LENGTH_SHORT).show() }; return }
-        summoned = true
-        summonTimer = 8f
-        player.chakra -= 25
-        sound.summon()
-        damageEnemy(b.damage + b.tails * 2, "summon ${b.name}")
-        burst(enemy.x + enemy.w / 2f, enemy.y + 20f, b.emoji, 18)
+        var toast: String? = null
+        synchronized(gameLock) {
+            if (state != State.FIGHT || summonCooldown > 0f) return
+            val b = game.beast()
+            if (b == null) { toast = "Belum ada monster jinak."; return@synchronized }
+            if (summoned) { toast = "Monster sudah dipanggil di pertarungan ini."; return@synchronized }
+            if (player.chakra < 25) { toast = "Chakra kurang untuk summon (25)."; return@synchronized }
+            summoned = true
+            summonTimer = 8f
+            player.chakra -= 25
+            sound.summon()
+            damageEnemy(b.damage + b.tails * 2, "summon ${b.name}")
+            burst(enemy.x + enemy.w / 2f, enemy.y + 20f, b.emoji, 18)
+        }
+        toast?.let { msg -> (context as? Activity)?.runOnUiThread { android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show() } }
     }
 
     fun heal() {
-        if (state != State.FIGHT || healCooldown > 0f) return
-        healCooldown = 8f
-        val healed = min(22, player.maxHp - player.hp)
-        player.hp += healed
-        player.chakra = min(player.maxChakra, player.chakra + 12)
-        burst(player.x + player.w / 2f, player.y, "✨", 8)
-        (context as? Activity)?.runOnUiThread { android.widget.Toast.makeText(context, "Fokus: +$healed HP, +12 Chakra", android.widget.Toast.LENGTH_SHORT).show() }
+        var toast: String? = null
+        synchronized(gameLock) {
+            if (state != State.FIGHT || healCooldown > 0f) return
+            healCooldown = 8f
+            val healed = min(22, player.maxHp - player.hp)
+            player.hp += healed
+            player.chakra = min(player.maxChakra, player.chakra + 12)
+            burst(player.x + player.w / 2f, player.y, "✨", 8)
+            toast = "Fokus: +$healed HP, +12 Chakra"
+        }
+        toast?.let { msg -> (context as? Activity)?.runOnUiThread { android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show() } }
     }
 
-    fun pause() { if (state == State.FIGHT) state = State.PAUSED }
-    fun resume() { if (state == State.PAUSED) state = State.FIGHT }
+    fun pause() { synchronized(gameLock) { if (state == State.FIGHT) state = State.PAUSED } }
+    fun resume() { synchronized(gameLock) { if (state == State.PAUSED) state = State.FIGHT } }
 
     fun resetBattle() {
-        if (!::game.isInitialized) return
-        val data = game.levelData()
-        enemy = makeEnemy(data)
-        buildPlatforms(data.platformLayout)
-        player.x = 160f; player.y = GameData.GROUND_Y - player.h
-        player.vy = 0f; player.hp = player.maxHp; player.chakra = 60
-        projectiles.clear(); particles.clear()
-        invuln = 0f; attackCooldown = 0f; comboStep = 0; comboTimer = 0f
-        dodgeCooldown = 0f; jutsuCooldown = 0f; summonCooldown = 0f; healCooldown = 0f
-        summoned = false; summonTimer = 0f; attackFlash = 0f
-        enemyCooldown = 1f; enemyAction = 0f; enemyJumpCooldown = 2f; enemyVx = 0f
-        cameraX = 0f; shake = 0f; resultSent = false; state = State.FIGHT
-        updateHud(true)
+        synchronized(gameLock) {
+            if (!::game.isInitialized) return
+            val data = game.levelData()
+            enemy = makeEnemy(data)
+            buildPlatforms(data.platformLayout)
+            player.x = 160f; player.y = GameData.GROUND_Y - player.h
+            player.vy = 0f; player.hp = player.maxHp; player.chakra = 60
+            projectiles.clear(); particles.clear()
+            invuln = 0f; attackCooldown = 0f; comboStep = 0; comboTimer = 0f
+            dodgeCooldown = 0f; jutsuCooldown = 0f; summonCooldown = 0f; healCooldown = 0f
+            summoned = false; summonTimer = 0f; attackFlash = 0f
+            enemyCooldown = 1f; enemyAction = 0f; enemyJumpCooldown = 2f; enemyVx = 0f
+            cameraX = 0f; shake = 0f; resultSent = false; state = State.FIGHT
+            analogDropArmed = true
+            dropTimer = 0f
+            updateHud(true)
+        }
     }
 
     fun dodge() {
-        if (state != State.FIGHT || dodgeCooldown > 0f) return
-        dodgeCooldown = 1.2f
-        invuln = 0.45f
-        player.vx = (if (moveDir != 0f) moveDir else -player.facing) * 620f
-        burst(player.x + player.w / 2f, player.y + 40f, "💨", 8)
+        synchronized(gameLock) {
+            if (state != State.FIGHT || dodgeCooldown > 0f) return
+            dodgeCooldown = 1.2f
+            invuln = 0.45f
+            player.vx = (if (moveDir != 0f) moveDir else -player.facing) * 620f
+            burst(player.x + player.w / 2f, player.y + 40f, "💨", 8)
+        }
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
@@ -211,9 +234,15 @@ class GameView @JvmOverloads constructor(
             val now = System.currentTimeMillis()
             val dt = min(0.033f, (now - lastTime) / 1000f)
             lastTime = now
-            if (dt > 0) update(dt)
-            draw()
-            Thread.sleep(4)
+            try {
+                synchronized(gameLock) {
+                    if (dt > 0) update(dt)
+                    draw()
+                }
+            } catch (_: Exception) {
+                // Hindari crash saat pause/reset cepat; frame berikutnya lanjut.
+            }
+            try { Thread.sleep(4) } catch (_: InterruptedException) {}
         }
     }
 
@@ -368,10 +397,12 @@ class GameView @JvmOverloads constructor(
 
     /** Drop through the current one-way platform (analog down). */
     fun dropThrough() {
-        if (!player.onGround || player.y + player.h >= GameData.GROUND_Y - 2f) return
-        player.onGround = false
-        player.y += 18f
-        dropTimer = 0.18f
+        synchronized(gameLock) {
+            if (!player.onGround || player.y + player.h >= GameData.GROUND_Y - 2f) return
+            player.onGround = false
+            player.y += 18f
+            dropTimer = 0.18f
+        }
     }
 
     private fun resolveGround(f: Fighter) {
@@ -458,19 +489,26 @@ class GameView @JvmOverloads constructor(
     }
 
     private fun draw() {
-        val canvas = holderRef.lockCanvas() ?: return
-        if (!surfaceReady) return
+        val canvas = try { holderRef.lockCanvas() } catch (_: Exception) { null } ?: return
+        if (!surfaceReady) {
+            try { holderRef.unlockCanvasAndPost(canvas) } catch (_: Exception) {}
+            return
+        }
         try {
-            val scale = min(width / GameData.WORLD_WIDTH, height / GameData.WORLD_HEIGHT)
-            val offsetX = (width - GameData.WORLD_WIDTH * scale) / 2f
-            val offsetY = (height - GameData.WORLD_HEIGHT * scale) / 2f
+            val w = width.toFloat().coerceAtLeast(1f)
+            val h = height.toFloat().coerceAtLeast(1f)
+            val scale = min(w / GameData.WORLD_WIDTH, h / GameData.WORLD_HEIGHT)
+            val offsetX = (w - GameData.WORLD_WIDTH * scale) / 2f
+            val offsetY = (h - GameData.WORLD_HEIGHT * scale) / 2f
+            val cam = cameraX
+            val sh = shake
             canvas.save()
             canvas.drawColor(Color.rgb(14, 22, 38))
-            val shakeX = if (shake > 0f) shake * (Random.nextFloat() - 0.5f) else 0f
-            val shakeY = if (shake > 0f) shake * (Random.nextFloat() - 0.5f) * 0.6f else 0f
+            val shakeX = if (sh > 0f) sh * (Random.nextFloat() - 0.5f) else 0f
+            val shakeY = if (sh > 0f) sh * (Random.nextFloat() - 0.5f) * 0.6f else 0f
             canvas.translate(offsetX + shakeX, offsetY + shakeY)
             canvas.scale(scale, scale)
-            canvas.translate(-cameraX, 0f)
+            canvas.translate(-cam, 0f)
 
             drawBackground(canvas)
             drawPlatforms(canvas)
@@ -481,7 +519,7 @@ class GameView @JvmOverloads constructor(
 
             canvas.restore()
         } finally {
-            holderRef.unlockCanvasAndPost(canvas)
+            try { holderRef.unlockCanvasAndPost(canvas) } catch (_: Exception) {}
         }
     }
 
