@@ -208,7 +208,7 @@ class MainActivity : AppCompatActivity() {
         binding.tvStage.text = when {
             h.level <= 10 -> "ALAT NINJA"
             h.level <= 20 -> "JURUS NINJA"
-            else -> "MONSTER ${h.beast?.tails ?: 1} EKOR"
+            else -> "MONSTER BEREKOR"
         }
         binding.tvRecord.text = "W ${h.wins} • L ${h.losses}"
         binding.tvEnemyName.text = h.enemyName

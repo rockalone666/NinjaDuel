@@ -20,18 +20,19 @@ class GameView @JvmOverloads constructor(
 ) : SurfaceView(context, attrs), SurfaceHolder.Callback {
 
     private val holderRef = holder
-    private var running = false
-    private val thread = Thread { loop() }
+    @Volatile private var running = false
+    private var thread: Thread? = null
 
     lateinit var game: GameManager
     lateinit var sound: SoundManager
     var onHud: (Hud) -> Unit = {}
     var onResult: (won: Boolean, reward: String) -> Unit = { _, _ -> }
+    @Volatile private var surfaceReady = false
 
     private var lastTime = 0L
     private var state = State.FIGHT
 
-    private val player = Fighter(x = 180f, y = GameData.GROUND_Y - 120f, hp = 120, maxHp = 120, chakra = 60, maxChakra = 100, speed = 260f, isPlayer = true)
+    private val player = Fighter(x = 180f, y = GameData.GROUND_Y - 120f, hp = 120, maxHp = 120, chakra = 60, maxChakra = 100, speed = 260f, isPlayer = true, emoji = "🥷")
     private var enemy = makeEnemy(GameData.level(1))
     private val projectiles = mutableListOf<Projectile>()
     private val particles = mutableListOf<Particle>()
@@ -168,17 +169,21 @@ class GameView @JvmOverloads constructor(
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         lastTime = System.currentTimeMillis()
+        surfaceReady = true
         running = true
-        if (!thread.isAlive) thread.start()
+        if (thread?.isAlive != true) {
+            thread = Thread { loop() }.also { it.start() }
+        }
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        surfaceReady = false
         running = false
         var retry = true
         while (retry) {
-            try { thread.join(250); retry = false } catch (_: InterruptedException) {}
+            try { thread?.join(250); retry = false } catch (_: InterruptedException) {}
         }
     }
 
@@ -283,10 +288,11 @@ class GameView @JvmOverloads constructor(
         }
 
         // camera follow
-        val target = (player.x + player.w / 2f) - width / 2f
+        val scale = if (width > 0 && height > 0) min(width / GameData.WORLD_WIDTH, height / GameData.WORLD_HEIGHT) else 1f
+        val visibleWorldWidth = (width / scale).coerceAtMost(GameData.WORLD_WIDTH)
+        val target = (player.x + player.w / 2f) - visibleWorldWidth / 2f
         cameraX += (target - cameraX) * min(1f, dt * 6f)
-        val viewWorldWidth = min(width.toFloat(), GameData.WORLD_WIDTH)
-        cameraX = cameraX.coerceIn(0f, GameData.WORLD_WIDTH - viewWorldWidth)
+        cameraX = cameraX.coerceIn(0f, (GameData.WORLD_WIDTH - visibleWorldWidth).coerceAtLeast(0f))
 
         hudTimer -= dt
         if (hudTimer <= 0f) { updateHud(false); hudTimer = 0.08f }
@@ -375,13 +381,18 @@ class GameView @JvmOverloads constructor(
     private fun makeEnemy(data: LevelData): Fighter {
         val w = if (data.enemyKind == EnemyKind.BEAST) 110f else 74f
         val h = if (data.enemyKind == EnemyKind.BEAST) 110f else 120f
+        val emoji = when (data.enemyKind) {
+            EnemyKind.BEAST -> data.rewardBeast?.emoji ?: "👹"
+            EnemyKind.MASTER -> "🥷"
+            EnemyKind.NINJA -> "🥷"
+        }
         return Fighter(
             x = 1240f, y = GameData.GROUND_Y - h,
             hp = data.enemyHp, maxHp = data.enemyHp,
             chakra = 100, maxChakra = 100,
             speed = data.enemySpeed, isPlayer = false,
             w = w, h = h,
-            emoji = if (data.enemyKind == EnemyKind.BEAST) GameData.beast((21 + data.level - 21).coerceIn(0, 8))?.emoji ?: data.enemyWeapon.emoji else "🥷"
+            emoji = emoji
         )
     }
 
@@ -415,13 +426,16 @@ class GameView @JvmOverloads constructor(
 
     private fun draw() {
         val canvas = holderRef.lockCanvas() ?: return
+        if (!surfaceReady) return
         try {
             val scale = min(width / GameData.WORLD_WIDTH, height / GameData.WORLD_HEIGHT)
             val offsetX = (width - GameData.WORLD_WIDTH * scale) / 2f
             val offsetY = (height - GameData.WORLD_HEIGHT * scale) / 2f
             canvas.save()
             canvas.drawColor(Color.rgb(14, 22, 38))
-            canvas.translate(offsetX + shake * Random.nextFloat(), offsetY)
+            val shakeX = if (shake > 0f) shake * (Random.nextFloat() - 0.5f) else 0f
+            val shakeY = if (shake > 0f) shake * (Random.nextFloat() - 0.5f) * 0.6f else 0f
+            canvas.translate(offsetX + shakeX, offsetY + shakeY)
             canvas.scale(scale, scale)
             canvas.translate(-cameraX, 0f)
 
