@@ -35,17 +35,45 @@ class GameManager(context: Context) {
     fun jutsu(): Jutsu = GameData.jutsu(jutsuId)
     fun beast(): Beast? = if (beastId.isBlank()) null else GameData.beast(beastId)
 
+    /** Jumlah level yang sudah dikalahkan (currentLevel = level yang sedang dihadapi). */
+    private val clearedLevels: Int get() = (currentLevel - 1).coerceIn(0, GameData.MAX_LEVEL)
+
+    /**
+     * Koleksi yang benar-benar bisa dipakai. Diambil dari data tersimpan DAN dari
+     * progres level, supaya hadiah kemenangan tetap muncul walaupun set prefs
+     * belum/kosong terbaca. Level 1-10 = senjata, 11-20 = jurus, 21-29 = monster.
+     */
+    fun ownedWeaponIds(): Set<String> {
+        val ids = weapons.toMutableSet()
+        for (i in 0 until minOf(GameData.WEAPONS.size, clearedLevels)) ids.add(GameData.WEAPONS[i].id)
+        return ids
+    }
+
+    fun ownedJutsuIds(): Set<String> {
+        val ids = jutsus.toMutableSet()
+        val cleared = (clearedLevels - 10).coerceAtLeast(0)
+        for (i in 0 until minOf(GameData.JUTSUS.size, cleared)) ids.add(GameData.JUTSUS[i].id)
+        return ids
+    }
+
+    fun ownedBeastIds(): Set<String> {
+        val ids = beasts.toMutableSet()
+        val cleared = (clearedLevels - 20).coerceAtLeast(0)
+        for (i in 0 until minOf(GameData.BEASTS.size, cleared)) ids.add(GameData.BEASTS[i].id)
+        return ids
+    }
+
     fun selectWeapon(id: String) {
-        if (weapons.contains(id)) { weaponId = id; save() }
+        if (id == GameData.FISTS.id || ownedWeaponIds().contains(id)) { weaponId = id; save() }
     }
 
     fun selectJutsu(id: String) {
-        if (id == GameData.NO_JUTSU.id || jutsus.contains(id)) { jutsuId = id; save() }
+        if (id == GameData.NO_JUTSU.id || ownedJutsuIds().contains(id)) { jutsuId = id; save() }
     }
 
     fun selectBeast(id: String?) {
         val value = id ?: ""
-        if (value.isBlank() || beasts.contains(value)) { beastId = value; save() }
+        if (value.isBlank() || ownedBeastIds().contains(value)) { beastId = value; save() }
     }
 
     /** Dipanggil GameView saat musuh kalah. Returns teks hadiah. */
@@ -99,9 +127,9 @@ class GameManager(context: Context) {
     }
 
     private fun normalize() {
-        if (!weapons.contains(weaponId)) weaponId = GameData.FISTS.id
-        if (jutsuId != GameData.NO_JUTSU.id && !jutsus.contains(jutsuId)) jutsuId = GameData.NO_JUTSU.id
-        if (beastId.isNotBlank() && !beasts.contains(beastId)) beastId = ""
+        if (!ownedWeaponIds().contains(weaponId)) weaponId = GameData.FISTS.id
+        if (jutsuId != GameData.NO_JUTSU.id && !ownedJutsuIds().contains(jutsuId)) jutsuId = GameData.NO_JUTSU.id
+        if (beastId.isNotBlank() && !ownedBeastIds().contains(beastId)) beastId = ""
     }
 
     private fun save() {
@@ -109,9 +137,9 @@ class GameManager(context: Context) {
             .putInt(KEY_LEVEL, currentLevel)
             .putInt(KEY_WINS, wins)
             .putInt(KEY_LOSSES, losses)
-            .putStringSet(KEY_WEAPONS, weapons)
-            .putStringSet(KEY_JUTSUS, jutsus)
-            .putStringSet(KEY_BEASTS, beasts)
+            .putStringSet(KEY_WEAPONS, weapons.toSet())
+            .putStringSet(KEY_JUTSUS, jutsus.toSet())
+            .putStringSet(KEY_BEASTS, beasts.toSet())
             .putString(KEY_WEAPON, weaponId)
             .putString(KEY_JUTSU, jutsuId)
             .putString(KEY_BEAST, beastId)
