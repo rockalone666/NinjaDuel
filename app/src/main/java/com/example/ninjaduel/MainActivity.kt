@@ -84,26 +84,39 @@ class MainActivity : AppCompatActivity() {
         resultShown = true
         binding.gameView.pause()
         val title = if (won) "Menang!" else "Kalah!"
-        val message = reward + if (won) "\n\nLanjut ke level berikutnya atau ganti loadout dulu." else "\n\nCoba lagi, ganti senjata/jurus/monster jika perlu."
+        val next = if (won) {
+            if (game.currentLevel < GameData.MAX_LEVEL) "Level ${game.currentLevel + 1}"
+            else "Level 1 (mulai lagi)"
+        } else "Level ${game.currentLevel} (ulang)"
+        val message = reward + "\n\nSebelum laga berikutnya ($next), atur dulu senjata, jurus, dan monster panggilanmu."
         AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage(message)
             .setCancelable(false)
-            .setPositiveButton(if (won) "Lanjut" else "Coba Lagi") { _, _ ->
-                if (won) game.nextLevel()
-                game.retry()
-                binding.gameView.resetBattle()
-                resultShown = false
-                binding.gameView.resume()
-            }
-            .setNeutralButton("Ganti Loadout") { _, _ ->
-                game.retry()
-                binding.gameView.resetBattle()
-                resultShown = false
-                binding.gameView.resume()
-                showGearMenu()
-            }
+            .setPositiveButton("Pilih Loadout") { _, _ -> startLoadoutWizard(won) }
             .show()
+    }
+
+    /** Alur wajib setelah tiap laga: Senjata -> Jurus -> Monster, baru laga dimulai. */
+    private fun startLoadoutWizard(won: Boolean) {
+        if (won) game.nextLevel() else game.retry()
+        showLoadoutStep(0)
+    }
+
+    private fun showLoadoutStep(step: Int) {
+        when (step) {
+            0 -> showWeaponDialog { showLoadoutStep(1) }
+            1 -> showJutsuDialog { showLoadoutStep(2) }
+            else -> showBeastDialog { finishLoadout() }
+        }
+    }
+
+    private fun finishLoadout() {
+        binding.gameView.resetBattle()
+        renderHud(buildHud())
+        resultShown = false
+        binding.gameView.resume()
+        Toast.makeText(this, "Loadout siap — laga dimulai!", Toast.LENGTH_SHORT).show()
     }
 
     private fun showGearMenu() {
@@ -121,35 +134,58 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showWeaponDialog() {
+    private fun showWeaponDialog(onDone: (() -> Unit)? = null) {
+        val wizard = onDone != null
         val list = mutableListOf(GameData.FISTS)
         list.addAll(GameData.WEAPONS.filter { game.weapons.contains(it.id) })
         val labels = list.map { "${it.emoji} ${it.name} • DMG ${it.damage}${if (it.id == game.weaponId) " (dipakai)" else ""}" }
         selectedWeapon = game.weaponId
         val checked = list.indexOfFirst { it.id == selectedWeapon }.coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("Senjata (Koleksi)")
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (wizard) "1/3 • Pilih Senjata" else "Senjata (Koleksi)")
             .setSingleChoiceItems(ArrayAdapter(this, android.R.layout.simple_list_item_single_choice, labels), checked) { _, i -> selectedWeapon = list[i].id }
-            .setPositiveButton("Pakai") { _, _ -> game.selectWeapon(selectedWeapon); renderHud(buildHud()) }
-            .setNegativeButton("Batal", null)
-            .show()
+            .setPositiveButton(if (wizard) "Lanjut" else "Pakai") { _, _ ->
+                game.selectWeapon(selectedWeapon)
+                renderHud(buildHud())
+                onDone?.invoke()
+            }
+        if (wizard) {
+            builder.setMessage("Pilih senjata untuk laga berikutnya.")
+            builder.setNegativeButton("Lewati") { _, _ -> onDone?.invoke() }
+            builder.setOnCancelListener { onDone?.invoke() }
+        } else {
+            builder.setNegativeButton("Batal", null)
+        }
+        builder.show()
     }
 
-    private fun showJutsuDialog() {
+    private fun showJutsuDialog(onDone: (() -> Unit)? = null) {
+        val wizard = onDone != null
         val list = mutableListOf(GameData.NO_JUTSU)
         list.addAll(GameData.JUTSUS.filter { game.jutsus.contains(it.id) })
         val labels = list.map { "${it.emoji} ${it.name}${if (it.chakraCost > 0) " • Chakra ${it.chakraCost}" else ""}${if (it.id == game.jutsuId) " (dipakai)" else ""}" }
         selectedJutsu = game.jutsuId
         val checked = list.indexOfFirst { it.id == selectedJutsu }.coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("Jurus (Koleksi)")
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (wizard) "2/3 • Pilih Jurus" else "Jurus (Koleksi)")
             .setSingleChoiceItems(ArrayAdapter(this, android.R.layout.simple_list_item_single_choice, labels), checked) { _, i -> selectedJutsu = list[i].id }
-            .setPositiveButton("Pakai") { _, _ -> game.selectJutsu(selectedJutsu); renderHud(buildHud()) }
-            .setNegativeButton("Batal", null)
-            .show()
+            .setPositiveButton(if (wizard) "Lanjut" else "Pakai") { _, _ ->
+                game.selectJutsu(selectedJutsu)
+                renderHud(buildHud())
+                onDone?.invoke()
+            }
+        if (wizard) {
+            builder.setMessage("Pilih jurus untuk laga berikutnya (boleh tetap tanpa jurus).")
+            builder.setNegativeButton("Lewati") { _, _ -> onDone?.invoke() }
+            builder.setOnCancelListener { onDone?.invoke() }
+        } else {
+            builder.setNegativeButton("Batal", null)
+        }
+        builder.show()
     }
 
-    private fun showBeastDialog() {
+    private fun showBeastDialog(onDone: (() -> Unit)? = null) {
+        val wizard = onDone != null
         val names = mutableListOf("🚫 Tidak memanggil")
         val ids = mutableListOf("")
         GameData.BEASTS.filter { game.beasts.contains(it.id) }.forEach {
@@ -158,12 +194,22 @@ class MainActivity : AppCompatActivity() {
         }
         selectedBeast = game.beastId.ifBlank { null }
         val checked = ids.indexOf(game.beastId).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle("Monster Jinak")
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (wizard) "3/3 • Pilih Monster Panggilan" else "Monster Jinak")
             .setSingleChoiceItems(ArrayAdapter(this, android.R.layout.simple_list_item_single_choice, names), checked) { _, i -> selectedBeast = ids[i] }
-            .setPositiveButton("Pakai") { _, _ -> game.selectBeast(selectedBeast); renderHud(buildHud()) }
-            .setNegativeButton("Batal", null)
-            .show()
+            .setPositiveButton(if (wizard) "Mulai Laga" else "Pakai") { _, _ ->
+                game.selectBeast(selectedBeast)
+                renderHud(buildHud())
+                onDone?.invoke()
+            }
+        if (wizard) {
+            builder.setMessage("Pilih monster jinak yang bisa dipanggil, atau lewati.")
+            builder.setNegativeButton("Lewati") { _, _ -> onDone?.invoke() }
+            builder.setOnCancelListener { onDone?.invoke() }
+        } else {
+            builder.setNegativeButton("Batal", null)
+        }
+        builder.show()
     }
 
     private fun showLevelInfo() {
